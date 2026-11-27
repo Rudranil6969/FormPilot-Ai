@@ -4,6 +4,8 @@
   "private": true,
   "description": "FormPilot-AI workspace test runner",
   "scripts": {
+    "start": "bash scripts/start.sh",
+    "test": "npm run test:extension && npm run test:backend",
     "test:extension": "node --test extension/tests/*.test.js",
     "test:backend": "npm --prefix backend test"
   },
