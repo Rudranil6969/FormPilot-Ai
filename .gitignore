@@ -1,0 +1,22 @@
+# Environment and secrets
+.env
+.env.local
+.env.*.local
+pbx/*secret*
+pbx/*.secret.conf
+
+# Dependencies and virtual environments
+node_modules/
+backend/node_modules/
+ai-server/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Logs and runtime files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
