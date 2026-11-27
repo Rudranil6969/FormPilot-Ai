@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from config import Settings, load_settings
 from health import get_health_status
 from llm.ollama_client import OllamaClient, OllamaError
-from prompt.builder import build_chat_messages
+from prompt.builder import build_chat_messages, build_suggestion_messages
 from session.context_client import BackendContextError, fetch_session_context
 from session.history import SessionHistoryStore
 from speech.audiosocket import AudioSocketServer
@@ -19,6 +19,12 @@ from speech.audiosocket import AudioSocketServer
 class ChatRequest(BaseModel):
     sessionId: str = Field(min_length=1, max_length=128)
     message: str = Field(min_length=1, max_length=2000)
+
+
+class SuggestRequest(BaseModel):
+    sessionId: str = Field(min_length=1, max_length=128)
+    fieldId: str = Field(min_length=1, max_length=128)
+    trigger: str = Field(pattern="^(validation_error|long_idle|repeated_edits)$")
 
 
 def _ndjson_line(payload: dict[str, Any]) -> str:
@@ -125,6 +131,36 @@ def create_app(
                 yield _ndjson_line({"type": "error", "error": "Unexpected AI server error"})
 
         return StreamingResponse(stream_events(), media_type="application/x-ndjson")
+
+    @api.post("/internal/suggest")
+    async def internal_suggest(
+        body: SuggestRequest,
+        x_internal_secret: str | None = Header(default=None),
+    ):
+        _verify_internal_secret(active_settings.internal_shared_secret, x_internal_secret)
+
+        try:
+            context_payload = await get_context(body.sessionId)
+        except BackendContextError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+        try:
+            prompt_messages = build_suggestion_messages(
+                context_payload, body.fieldId, body.trigger
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        try:
+            suggestion = (await llm.chat(prompt_messages)).strip()
+        except OllamaError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+        return {
+            "fieldId": body.fieldId,
+            "trigger": body.trigger,
+            "suggestion": suggestion,
+        }
 
     return api
 

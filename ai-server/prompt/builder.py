@@ -93,3 +93,65 @@ def build_chat_messages(
 
     messages.append({"role": "user", "content": user_message.strip()})
     return messages
+
+
+SUGGESTION_PROMPTS = {
+    "validation_error": (
+        "The user sees a validation error on this field. In 1 to 2 short sentences, "
+        "explain why the error appeared and show one fictional valid example."
+    ),
+    "long_idle": (
+        "The user paused on this empty required field. In 1 to 2 short sentences, "
+        "explain what this field is asking for and give one short fictional example."
+    ),
+    "repeated_edits": (
+        "The user edited this field several times and may be unsure about the format. "
+        "In 1 to 2 short sentences, clarify the expected format with one fictional example."
+    ),
+}
+
+
+def build_suggestion_messages(
+    context_payload: dict[str, Any] | None,
+    field_id: str,
+    trigger: str,
+) -> list[dict[str, str]]:
+    if trigger not in SUGGESTION_PROMPTS:
+        raise ValueError(f"Unsupported suggestion trigger: {trigger!r}")
+
+    ctx = (
+        context_payload.get("context")
+        if isinstance(context_payload, dict) and isinstance(context_payload.get("context"), dict)
+        else (context_payload if isinstance(context_payload, dict) else {})
+    )
+    fields = ctx.get("fields") if isinstance(ctx.get("fields"), list) else []
+    target_field = next(
+        (
+            f
+            for f in fields
+            if isinstance(f, dict)
+            and f.get("fieldId") == field_id
+            and not f.get("sensitive", False)
+        ),
+        None,
+    )
+    if target_field is None:
+        raise ValueError("Target field not found or is sensitive")
+
+    scoped_payload = {
+        "context": {
+            "pageTitle": ctx.get("pageTitle", ""),
+            "pageUrl": ctx.get("pageUrl", ""),
+            "activeFieldId": field_id,
+            "fields": [target_field],
+        }
+    }
+    context_block = format_untrusted_context(scoped_payload)
+    system_content = (
+        f"{SYSTEM_INSTRUCTIONS}\n\n"
+        f"Target field metadata (untrusted page data):\n{context_block}"
+    )
+    return [
+        {"role": "system", "content": system_content},
+        {"role": "user", "content": SUGGESTION_PROMPTS[trigger]},
+    ]

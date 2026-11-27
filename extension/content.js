@@ -8,6 +8,7 @@
 
   const extractor = window.FormPilotFieldExtractor;
   const contextSyncApi = window.FormPilotContextSync;
+  const proactiveApi = window.FormPilotProactiveMonitor;
   const voiceApi = window.FormPilotVoiceController;
   const shadowPanelApi = window.FormPilotShadowPanel;
 
@@ -18,7 +19,8 @@
   const DEFAULT_SETTINGS = {
     enabled: true,
     sendActiveValue: false,
-    proactiveEnabled: true
+    proactiveEnabled: true,
+    suppressedProactiveFields: []
   };
 
   let currentSettings = { ...DEFAULT_SETTINGS };
@@ -211,6 +213,87 @@
       })
     : null;
 
+  function isFieldElementEmpty(fieldId) {
+    const el = elementByFieldId.get(fieldId);
+    if (!el) return true;
+    const field = latestFields.find((f) => f.fieldId === fieldId);
+    if (!field || field.sensitive) return false;
+    if (typeof el.value === 'string') {
+      return el.value.trim().length === 0;
+    }
+    const role = el.getAttribute && el.getAttribute('role');
+    if (role === 'textbox') {
+      return (el.textContent || '').trim().length === 0;
+    }
+    return true;
+  }
+
+  function buildFallbackHintText(field, trigger) {
+    if (field.error) {
+      return `${field.error}${field.instructions ? ` (${field.instructions})` : ''}`;
+    }
+    if (field.instructions) {
+      return field.instructions;
+    }
+    if (trigger === 'long_idle') {
+      return `Need help with "${field.label || field.fieldId}"? Click Explain more to ask.`;
+    }
+    return `Need format guidance for "${field.label || field.fieldId}"? Click Explain more.`;
+  }
+
+  const proactiveMonitor = proactiveApi
+    ? proactiveApi.createProactiveMonitor({
+        idleDelayMs: 20000,
+        cooldownMs: 120000,
+        onTrigger: ({ field, trigger }) => {
+          if (!currentSettings.enabled || !currentSettings.proactiveEnabled || field.sensitive) {
+            return;
+          }
+          const presentHint = (bodyText) => {
+            panel.showHint({
+              titleText: `Tip for ${field.label || field.fieldId}`,
+              bodyText,
+              onAskMore: () => {
+                activeFieldId = field.fieldId;
+                panel.setContext({ fields: latestFields, activeField: field });
+                const q = `What do I write in "${field.label || field.fieldId}"?`;
+                panel.addMessage('user', q);
+                sendChatQuestion(q, { speakReply: false });
+              },
+              onDontShowAgain: () => {
+                proactiveMonitor.suppressField(field.fieldId);
+                chrome.storage.local.set({
+                  suppressedProactiveFields: proactiveMonitor.getSuppressedFields()
+                });
+              }
+            });
+          };
+
+          try {
+            chrome.runtime.sendMessage(
+              {
+                type: 'REQUEST_PROACTIVE_SUGGESTION',
+                payload: {
+                  fieldId: field.fieldId,
+                  trigger,
+                  contextSnapshot: buildContextSnapshot()
+                }
+              },
+              (res) => {
+                if (chrome.runtime.lastError || !res || !res.ok || !res.suggestion) {
+                  presentHint(buildFallbackHintText(field, trigger));
+                  return;
+                }
+                presentHint(res.suggestion);
+              }
+            );
+          } catch (_err) {
+            presentHint(buildFallbackHintText(field, trigger));
+          }
+        }
+      })
+    : null;
+
   function syncContextToBackground({ immediate = false } = {}) {
     if (!currentSettings.enabled) return;
     if (contextSync) {
@@ -231,6 +314,9 @@
 
     const activeField = latestFields.find((f) => f.fieldId === activeFieldId) || null;
     panel.setContext({ fields: latestFields, activeField });
+    if (proactiveMonitor) {
+      proactiveMonitor.onFieldsUpdated(latestFields);
+    }
     syncContextToBackground({ immediate: immediateSync });
   }
 
@@ -253,13 +339,37 @@
     }
     const activeField = latestFields.find((f) => f.fieldId === activeFieldId) || null;
     panel.setContext({ fields: latestFields, activeField });
+    if (proactiveMonitor && activeField) {
+      proactiveMonitor.onFieldFocused(activeField, {
+        isEmpty: isFieldElementEmpty(activeField.fieldId)
+      });
+    }
     syncContextToBackground({ immediate: false });
+  }
+
+  function handleFieldInput(event) {
+    if (!proactiveMonitor) return;
+    const matchedId = resolveFieldIdFromTarget(event.target);
+    if (!matchedId) return;
+    const field = latestFields.find((f) => f.fieldId === matchedId);
+    if (!field || field.sensitive) return;
+    proactiveMonitor.onFieldEdited(field, {
+      isEmpty: isFieldElementEmpty(field.fieldId)
+    });
+  }
+
+  function handleFieldBlur() {
+    if (proactiveMonitor) {
+      proactiveMonitor.onFieldBlurred();
+    }
+    scheduleScan();
   }
 
   function initObservers() {
     document.addEventListener('focusin', handleFocusOrSelect, true);
     document.addEventListener('click', handleFocusOrSelect, true);
-    document.addEventListener('blur', scheduleScan, true);
+    document.addEventListener('input', handleFieldInput, true);
+    document.addEventListener('blur', handleFieldBlur, true);
     document.addEventListener('invalid', scheduleScan, true);
     document.addEventListener('change', scheduleScan, true);
     window.addEventListener('hashchange', scheduleScan);
@@ -294,9 +404,19 @@
     currentSettings = {
       enabled: next.enabled !== false,
       sendActiveValue: Boolean(next.sendActiveValue),
-      proactiveEnabled: next.proactiveEnabled !== false
+      proactiveEnabled: next.proactiveEnabled !== false,
+      suppressedProactiveFields: Array.isArray(next.suppressedProactiveFields)
+        ? next.suppressedProactiveFields
+        : []
     };
     panel.setEnabled(currentSettings.enabled);
+    if (proactiveMonitor) {
+      proactiveMonitor.setEnabled(currentSettings.enabled && currentSettings.proactiveEnabled);
+      proactiveMonitor.setSuppressedFields(currentSettings.suppressedProactiveFields);
+      if (!currentSettings.enabled || !currentSettings.proactiveEnabled) {
+        panel.hideHint();
+      }
+    }
     if (currentSettings.enabled) {
       scanAndUpdate();
     }
@@ -313,6 +433,9 @@
     if (changes.enabled) updated.enabled = changes.enabled.newValue;
     if (changes.sendActiveValue) updated.sendActiveValue = changes.sendActiveValue.newValue;
     if (changes.proactiveEnabled) updated.proactiveEnabled = changes.proactiveEnabled.newValue;
+    if (changes.suppressedProactiveFields) {
+      updated.suppressedProactiveFields = changes.suppressedProactiveFields.newValue;
+    }
     applySettings(updated);
   });
 })();

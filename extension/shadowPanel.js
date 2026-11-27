@@ -298,6 +298,55 @@
       font-weight: 700;
       color: #166534;
     }
+
+    .fp-hint-chip {
+      width: 300px;
+      max-width: calc(100vw - 32px);
+      margin-bottom: 10px;
+      padding: 10px 12px;
+      background: #ffffff;
+      border: 1px solid #bfdbfe;
+      border-left: 4px solid #2563eb;
+      border-radius: 10px;
+      box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+      font-size: 12px;
+      color: #1e293b;
+    }
+
+    .fp-hint-title {
+      font-weight: 700;
+      color: #1e3a8a;
+      margin-bottom: 4px;
+    }
+
+    .fp-hint-body {
+      line-height: 1.4;
+      color: #334155;
+      margin-bottom: 8px;
+    }
+
+    .fp-hint-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .fp-hint-btn {
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 4px 8px;
+      background: #f8fafc;
+      color: #0f172a;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .fp-hint-btn-primary {
+      background: #2563eb;
+      border-color: #2563eb;
+      color: #ffffff;
+    }
   `;
 
   function createShadowPanel({
@@ -433,7 +482,39 @@
     fab.setAttribute('aria-expanded', 'false');
     fab.textContent = 'FormPilot-AI';
 
-    shadow.append(styleEl, panel, fab);
+    const hintChip = document.createElement('aside');
+    hintChip.className = 'fp-hint-chip fp-hidden';
+    hintChip.setAttribute('role', 'status');
+    hintChip.setAttribute('aria-live', 'polite');
+
+    const hintTitle = document.createElement('div');
+    hintTitle.className = 'fp-hint-title';
+
+    const hintBody = document.createElement('div');
+    hintBody.className = 'fp-hint-body';
+
+    const hintActions = document.createElement('div');
+    hintActions.className = 'fp-hint-actions';
+
+    const hintAskBtn = document.createElement('button');
+    hintAskBtn.type = 'button';
+    hintAskBtn.className = 'fp-hint-btn fp-hint-btn-primary';
+    hintAskBtn.textContent = 'Explain more';
+
+    const hintDismissBtn = document.createElement('button');
+    hintDismissBtn.type = 'button';
+    hintDismissBtn.className = 'fp-hint-btn';
+    hintDismissBtn.textContent = 'Dismiss';
+
+    const hintNeverBtn = document.createElement('button');
+    hintNeverBtn.type = 'button';
+    hintNeverBtn.className = 'fp-hint-btn';
+    hintNeverBtn.textContent = "Don't show again";
+
+    hintActions.append(hintAskBtn, hintDismissBtn, hintNeverBtn);
+    hintChip.append(hintTitle, hintBody, hintActions);
+
+    shadow.append(styleEl, panel, hintChip, fab);
     (document.documentElement || document.body).appendChild(host);
 
     let isOpen = false;
@@ -543,6 +624,42 @@
     function setPairStatus(text) {
       pairStatus.textContent = String(text || 'Phone: not paired');
     }
+
+    let hintHandlers = null;
+
+    function hideHint() {
+      hintChip.classList.add('fp-hidden');
+      hintTitle.textContent = '';
+      hintBody.textContent = '';
+      hintHandlers = null;
+    }
+
+    function showHint({ titleText, bodyText, onAskMore, onDismiss, onDontShowAgain } = {}) {
+      if (!isEnabled) return;
+      hintTitle.textContent = String(titleText || 'Field tip');
+      hintBody.textContent = String(bodyText || '');
+      hintHandlers = { onAskMore, onDismiss, onDontShowAgain };
+      hintChip.classList.remove('fp-hidden');
+    }
+
+    hintAskBtn.addEventListener('click', () => {
+      const cb = hintHandlers?.onAskMore;
+      hideHint();
+      open();
+      if (typeof cb === 'function') cb();
+    });
+
+    hintDismissBtn.addEventListener('click', () => {
+      const cb = hintHandlers?.onDismiss;
+      hideHint();
+      if (typeof cb === 'function') cb();
+    });
+
+    hintNeverBtn.addEventListener('click', () => {
+      const cb = hintHandlers?.onDontShowAgain;
+      hideHint();
+      if (typeof cb === 'function') cb();
+    });
 
     function addMessage(role, text) {
       const bubble = document.createElement('div');
@@ -690,6 +807,8 @@
       setLiveTranscript,
       setVoiceStatus,
       setPairStatus,
+      showHint,
+      hideHint,
       destroy: () => host.remove()
     };
   }

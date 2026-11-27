@@ -12,6 +12,7 @@ export function createSessionRouter(config, store, deps = {}) {
   router.put('/:id/context', requireSessionAuth, controller.updateContext);
   router.get('/:id/context', requireInternalSecret, controller.getContext);
   router.post('/:id/chat', requireSessionAuth, controller.chat);
+  router.post('/:id/suggest', requireSessionAuth, controller.suggest);
   router.post('/:id/pair', requireSessionAuth, controller.pair);
 
   return router;

@@ -16,6 +16,7 @@ const urlFeedback = document.getElementById('url-feedback');
 const statusBadge = document.getElementById('status-badge');
 const depsList = document.getElementById('deps-list');
 const refreshBtn = document.getElementById('refresh-health');
+const resetHintsBtn = document.getElementById('reset-hints');
 
 function isLocalhostUrl(rawUrl) {
   try {
@@ -102,3 +103,9 @@ saveUrlBtn.addEventListener('click', () => {
 });
 
 refreshBtn.addEventListener('click', refreshHealth);
+
+resetHintsBtn.addEventListener('click', () => {
+  chrome.storage.local.set({ suppressedProactiveFields: [] }, () => {
+    urlFeedback.textContent = 'Hidden field hints reset.';
+  });
+});

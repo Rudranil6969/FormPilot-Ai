@@ -382,6 +382,41 @@ async function requestPairingCode(tabId, contextSnapshot) {
   return { ok: true, code: data.code, expiresAt: data.expiresAt, expiresInSeconds: data.expiresInSeconds };
 }
 
+async function requestProactiveSuggestion(tabId, { fieldId, trigger, contextSnapshot }) {
+  const settings = await getSettings();
+  if (!settings.enabled || !settings.proactiveEnabled) {
+    return { ok: false, skipped: true };
+  }
+
+  if (contextSnapshot) {
+    const synced = await syncTabContext(tabId, contextSnapshot);
+    if (!synced.ok) {
+      return { ok: false, error: synced.error || 'Could not sync context.' };
+    }
+  }
+
+  const session = await loadTabSession(tabId);
+  if (!session) {
+    return { ok: false, error: 'No active session' };
+  }
+
+  const response = await fetch(`${settings.backendUrl}/api/sessions/${session.sessionId}/suggest`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session.token}`
+    },
+    body: JSON.stringify({ fieldId, trigger }),
+    signal: AbortSignal.timeout(15000)
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    return { ok: false, error: data.error || `Suggest failed (HTTP ${response.status})` };
+  }
+  return { ok: true, suggestion: data.suggestion || '', fieldId, trigger };
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message.type !== 'string') {
     return false;
@@ -411,6 +446,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     requestPairingCode(tabId, message.payload?.contextSnapshot)
       .then(sendResponse)
       .catch((err) => sendResponse({ ok: false, error: err?.message || 'Pairing error' }));
+    return true;
+  }
+
+  if (message.type === 'REQUEST_PROACTIVE_SUGGESTION') {
+    const tabId = sender?.tab?.id ?? 'default';
+    requestProactiveSuggestion(tabId, message.payload || {})
+      .then(sendResponse)
+      .catch((err) => sendResponse({ ok: false, error: err?.message || 'Suggestion error' }));
     return true;
   }
 
