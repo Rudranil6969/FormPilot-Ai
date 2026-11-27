@@ -17,6 +17,15 @@ export class SessionStore {
   async getContext(_sessionId) {
     throw new Error('Not implemented');
   }
+  async createPairingCode(_sessionId) {
+    throw new Error('Not implemented');
+  }
+  async linkCallByCode(_code, _callUuid, _clientKey) {
+    throw new Error('Not implemented');
+  }
+  async getCallSession(_callUuid) {
+    throw new Error('Not implemented');
+  }
   async pruneExpired() {
     throw new Error('Not implemented');
   }
@@ -28,11 +37,24 @@ function hashToken(token) {
 }
 
 export class InMemorySessionStore extends SessionStore {
-  constructor({ sessionTtlSeconds = 3600, cleanupIntervalMs = 60000, nowFn = () => Date.now() } = {}) {
+  constructor({
+    sessionTtlSeconds = 3600,
+    pairCodeTtlSeconds = 600,
+    maxPairAttempts = 5,
+    pairLockoutSeconds = 600,
+    cleanupIntervalMs = 60000,
+    nowFn = () => Date.now()
+  } = {}) {
     super();
     this.sessionTtlMs = sessionTtlSeconds * 1000;
+    this.pairCodeTtlMs = pairCodeTtlSeconds * 1000;
+    this.maxPairAttempts = maxPairAttempts;
+    this.pairLockoutMs = pairLockoutSeconds * 1000;
     this.nowFn = nowFn;
     this.sessions = new Map();
+    this.pairingCodes = new Map();
+    this.callLinks = new Map();
+    this.failedPairAttempts = new Map();
 
     if (cleanupIntervalMs > 0) {
       this.cleanupTimer = setInterval(() => {
@@ -160,6 +182,126 @@ export class InMemorySessionStore extends SessionStore {
     };
   }
 
+  async createPairingCode(sessionId) {
+    const session = await this.getSession(sessionId);
+    if (!session) return null;
+
+    // Remove any previous active pairing code for this session
+    for (const [existingCode, record] of this.pairingCodes.entries()) {
+      if (record.sessionId === sessionId) {
+        this.pairingCodes.delete(existingCode);
+      }
+    }
+
+    let code = '';
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const candidate = String(crypto.randomInt(100000, 1000000));
+      if (!this.pairingCodes.has(candidate)) {
+        code = candidate;
+        break;
+      }
+    }
+    if (!code) {
+      throw new Error('Unable to allocate unique pairing code');
+    }
+
+    const expiresAt = this.nowFn() + this.pairCodeTtlMs;
+    this.pairingCodes.set(code, {
+      code,
+      sessionId,
+      expiresAt,
+      attempts: 0
+    });
+    this._touch(session);
+
+    return {
+      code,
+      expiresAt: new Date(expiresAt).toISOString(),
+      expiresInSeconds: Math.floor(this.pairCodeTtlMs / 1000)
+    };
+  }
+
+  _checkAndRecordFailure(clientKey = 'global') {
+    const now = this.nowFn();
+    const record = this.failedPairAttempts.get(clientKey);
+    if (!record || now >= record.resetAt) {
+      this.failedPairAttempts.set(clientKey, { count: 1, resetAt: now + this.pairLockoutMs });
+      return { locked: false, remaining: this.maxPairAttempts - 1 };
+    }
+    record.count += 1;
+    if (record.count >= this.maxPairAttempts) {
+      return { locked: true, remaining: 0 };
+    }
+    return { locked: false, remaining: this.maxPairAttempts - record.count };
+  }
+
+  _isPairLocked(clientKey = 'global') {
+    const now = this.nowFn();
+    const record = this.failedPairAttempts.get(clientKey);
+    if (!record) return false;
+    if (now >= record.resetAt) {
+      this.failedPairAttempts.delete(clientKey);
+      return false;
+    }
+    return record.count >= this.maxPairAttempts;
+  }
+
+  async linkCallByCode(code, callUuid, clientKey = 'global') {
+    if (this._isPairLocked(clientKey)) {
+      return { ok: false, reason: 'too_many_attempts' };
+    }
+
+    const normalizedCode = typeof code === 'string' ? code.trim() : '';
+    const record = this.pairingCodes.get(normalizedCode);
+
+    if (!record) {
+      const status = this._checkAndRecordFailure(clientKey);
+      return { ok: false, reason: status.locked ? 'too_many_attempts' : 'invalid_code' };
+    }
+
+    if (this.nowFn() >= record.expiresAt) {
+      this.pairingCodes.delete(normalizedCode);
+      const status = this._checkAndRecordFailure(clientKey);
+      return { ok: false, reason: status.locked ? 'too_many_attempts' : 'expired_code' };
+    }
+
+    const session = await this.getSession(record.sessionId);
+    if (!session) {
+      this.pairingCodes.delete(normalizedCode);
+      const status = this._checkAndRecordFailure(clientKey);
+      return { ok: false, reason: status.locked ? 'too_many_attempts' : 'expired_code' };
+    }
+
+    // Single-use: consume the pairing code immediately
+    this.pairingCodes.delete(normalizedCode);
+    this.failedPairAttempts.delete(clientKey);
+    this._touch(session);
+
+    const normalizedUuid = callUuid.toLowerCase();
+    this.callLinks.set(normalizedUuid, {
+      sessionId: session.sessionId,
+      expiresAt: session.expiresAt
+    });
+
+    return {
+      ok: true,
+      sessionId: session.sessionId,
+      callUuid: normalizedUuid
+    };
+  }
+
+  async getCallSession(callUuid) {
+    const normalizedUuid = typeof callUuid === 'string' ? callUuid.toLowerCase() : '';
+    const link = this.callLinks.get(normalizedUuid);
+    if (!link) return null;
+    const session = await this.getSession(link.sessionId);
+    if (!session) {
+      this.callLinks.delete(normalizedUuid);
+      return null;
+    }
+    return this.getContext(session.sessionId);
+  }
+
   async pruneExpired() {
     let removed = 0;
     const now = this.nowFn();
@@ -167,6 +309,21 @@ export class InMemorySessionStore extends SessionStore {
       if (now >= session.expiresAt) {
         this.sessions.delete(id);
         removed += 1;
+      }
+    }
+    for (const [code, record] of this.pairingCodes.entries()) {
+      if (now >= record.expiresAt) {
+        this.pairingCodes.delete(code);
+      }
+    }
+    for (const [uuid, link] of this.callLinks.entries()) {
+      if (now >= link.expiresAt || !this.sessions.has(link.sessionId)) {
+        this.callLinks.delete(uuid);
+      }
+    }
+    for (const [key, record] of this.failedPairAttempts.entries()) {
+      if (now >= record.resetAt) {
+        this.failedPairAttempts.delete(key);
       }
     }
     return removed;

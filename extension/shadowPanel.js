@@ -270,6 +270,34 @@
       line-height: 1.35;
       color: #64748b;
     }
+
+    .fp-pair-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 14px;
+      background: #f8fafc;
+      border-bottom: 1px solid #e5e7eb;
+      font-size: 12px;
+    }
+
+    .fp-pair-btn {
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 4px 8px;
+      background: #ffffff;
+      color: #1e3a8a;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .fp-pair-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 700;
+      color: #166534;
+    }
   `;
 
   function createShadowPanel({
@@ -277,6 +305,7 @@
     onVoiceStart,
     onVoiceStop,
     onStopSpeaking,
+    onPairPhone,
     privacyNotice
   } = {}) {
     const existing = document.getElementById(HOST_ID);
@@ -313,6 +342,20 @@
     const metaBar = document.createElement('div');
     metaBar.className = 'fp-meta';
     metaBar.textContent = 'Scanning form fields...';
+
+    const pairRow = document.createElement('div');
+    pairRow.className = 'fp-pair-row';
+
+    const pairStatus = document.createElement('span');
+    pairStatus.className = 'fp-pair-code';
+    pairStatus.textContent = 'Phone: not paired';
+
+    const pairBtn = document.createElement('button');
+    pairBtn.type = 'button';
+    pairBtn.className = 'fp-pair-btn';
+    pairBtn.textContent = 'Get Phone Code';
+
+    pairRow.append(pairStatus, pairBtn);
 
     const activeCard = document.createElement('div');
     activeCard.className = 'fp-active-card';
@@ -382,7 +425,7 @@
     sendBtn.textContent = 'Ask';
 
     form.append(input, sendBtn);
-    panel.append(header, metaBar, activeCard, messages, voiceBar, form);
+    panel.append(header, metaBar, pairRow, activeCard, messages, voiceBar, form);
 
     const fab = document.createElement('button');
     fab.type = 'button';
@@ -489,6 +532,17 @@
         onStopSpeaking();
       }
     });
+
+    pairBtn.addEventListener('click', () => {
+      if (typeof onPairPhone === 'function') {
+        pairStatus.textContent = 'Generating code...';
+        onPairPhone();
+      }
+    });
+
+    function setPairStatus(text) {
+      pairStatus.textContent = String(text || 'Phone: not paired');
+    }
 
     function addMessage(role, text) {
       const bubble = document.createElement('div');
@@ -635,6 +689,7 @@
       setVoiceState,
       setLiveTranscript,
       setVoiceStatus,
+      setPairStatus,
       destroy: () => host.remove()
     };
   }

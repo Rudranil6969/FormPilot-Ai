@@ -127,6 +127,21 @@
       if (voiceController) {
         voiceController.stopSpeaking();
       }
+    },
+    onPairPhone: () => {
+      chrome.runtime.sendMessage(
+        {
+          type: 'REQUEST_PAIR_CODE',
+          payload: { contextSnapshot: buildContextSnapshot() }
+        },
+        (res) => {
+          if (chrome.runtime.lastError || !res || !res.ok) {
+            panel.setPairStatus(res?.error || 'Pairing failed');
+            return;
+          }
+          panel.setPairStatus(`Call code: ${res.code} (10m)`);
+        }
+      );
     }
   });
 

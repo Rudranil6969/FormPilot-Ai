@@ -320,6 +320,53 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   }
 });
 
+async function requestPairingCode(tabId, contextSnapshot) {
+  const settings = await getSettings();
+  if (!settings.enabled) {
+    return { ok: false, error: 'FormPilot-AI is turned off.' };
+  }
+
+  let session = await loadTabSession(tabId);
+  if (!session && contextSnapshot) {
+    const synced = await syncTabContext(tabId, contextSnapshot);
+    if (!synced.ok) {
+      return { ok: false, error: synced.error || 'Could not sync context.' };
+    }
+    session = await loadTabSession(tabId);
+  }
+  if (!session) {
+    session = await ensureTabSession(settings.backendUrl, tabId);
+  }
+
+  const doPair = (activeSession) =>
+    fetch(`${settings.backendUrl}/api/sessions/${activeSession.sessionId}/pair`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${activeSession.token}`
+      },
+      signal: AbortSignal.timeout(5000)
+    });
+
+  let response = await doPair(session);
+  if (response.status === 401 || response.status === 404) {
+    await createBackendSession(settings.backendUrl, tabId);
+    if (contextSnapshot) {
+      await syncTabContext(tabId, contextSnapshot);
+    }
+    session = await loadTabSession(tabId);
+    response = await doPair(session);
+  }
+
+  if (!response.ok) {
+    const errBody = await response.json().catch(() => ({}));
+    return { ok: false, error: errBody.error || `Failed to create pairing code (HTTP ${response.status})` };
+  }
+
+  const data = await response.json();
+  return { ok: true, code: data.code, expiresAt: data.expiresAt, expiresInSeconds: data.expiresInSeconds };
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message.type !== 'string') {
     return false;
@@ -342,6 +389,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const summary = tabSummaries.get(message.tabId) || null;
     sendResponse({ ok: true, summary });
     return false;
+  }
+
+  if (message.type === 'REQUEST_PAIR_CODE') {
+    const tabId = sender?.tab?.id ?? 'default';
+    requestPairingCode(tabId, message.payload?.contextSnapshot)
+      .then(sendResponse)
+      .catch((err) => sendResponse({ ok: false, error: err?.message || 'Pairing error' }));
+    return true;
   }
 
   return false;

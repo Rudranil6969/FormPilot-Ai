@@ -30,7 +30,16 @@ class Settings:
     internal_shared_secret: str
     audiosocket_host: str
     audiosocket_port: int
-    chat_history_limit: int
+    chat_history_limit: int = 10
+    enable_audiosocket: bool = True
+    whisper_model: str = "base.en"
+    piper_model_path: str = ""
+
+
+def _parse_bool(raw: str | None, fallback: bool) -> bool:
+    if raw is None or raw == "":
+        return fallback
+    return raw.strip().lower() in ("1", "true", "yes", "on")
 
 
 def load_settings(load_env_file: bool = True) -> Settings:
@@ -54,6 +63,9 @@ def load_settings(load_env_file: bool = True) -> Settings:
         audiosocket_port=_parse_positive_int(
             os.getenv("AUDIOSOCKET_PORT"), 9092, "AUDIOSOCKET_PORT"
         ),
+        enable_audiosocket=_parse_bool(os.getenv("ENABLE_AUDIOSOCKET"), True),
+        whisper_model=os.getenv("WHISPER_MODEL", "base.en"),
+        piper_model_path=os.getenv("PIPER_MODEL_PATH", ""),
         chat_history_limit=_parse_positive_int(
             os.getenv("CHAT_HISTORY_LIMIT"), 10, "CHAT_HISTORY_LIMIT"
         ),

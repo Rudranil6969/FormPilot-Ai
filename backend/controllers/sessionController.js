@@ -58,6 +58,18 @@ export function createSessionController(config, store, deps = {}) {
       } catch (err) {
         return next(err);
       }
+    },
+
+    async pair(req, res, next) {
+      try {
+        const pairing = await store.createPairingCode(req.params.id);
+        if (!pairing) {
+          return res.status(404).json({ error: 'Session not found or expired' });
+        }
+        return res.status(201).json(pairing);
+      } catch (err) {
+        return next(err);
+      }
     }
   };
 }
