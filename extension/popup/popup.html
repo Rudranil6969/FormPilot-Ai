@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FormPilot-AI</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div>
+        <h1>FormPilot-AI</h1>
+        <p class="subtitle">Local form assistant</p>
+      </div>
+      <label class="switch" aria-label="Enable FormPilot-AI">
+        <input id="toggle-enabled" type="checkbox">
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <section class="card">
+      <div class="row">
+        <span class="label">Backend Status</span>
+        <span id="status-badge" class="badge badge-unknown">Checking...</span>
+      </div>
+      <div id="deps-list" class="deps"></div>
+      <button id="refresh-health" type="button" class="btn-secondary">Refresh status</button>
+    </section>
+
+    <section class="card">
+      <h2>Settings</h2>
+
+      <label class="setting-row">
+        <span>
+          <strong>Send active field value</strong>
+          <small>Off by default. Shares typed text only for the focused non-sensitive field.</small>
+        </span>
+        <input id="toggle-send-value" type="checkbox">
+      </label>
+
+      <label class="setting-row">
+        <span>
+          <strong>Proactive hints</strong>
+          <small>Show dismissible hints on validation errors or long idle.</small>
+        </span>
+        <input id="toggle-proactive" type="checkbox">
+      </label>
+
+      <div class="url-group">
+        <label for="backend-url">Backend URL (localhost only)</label>
+        <div class="url-row">
+          <input id="backend-url" type="url" placeholder="http://127.0.0.1:3000">
+          <button id="save-url" type="button" class="btn-primary">Save</button>
+        </div>
+        <p id="url-feedback" class="feedback"></p>
+      </div>
+    </section>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

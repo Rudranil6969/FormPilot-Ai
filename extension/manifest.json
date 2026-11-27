@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "FormPilot-AI",
+  "version": "0.1.0",
+  "description": "Detects confusing form fields and helps explain what to fill in using a local LLM.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://docs.google.com/forms/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "FormPilot-AI",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://docs.google.com/forms/*",
+        "http://127.0.0.1/*",
+        "http://localhost/*"
+      ],
+      "js": [
+        "fieldExtractor.js",
+        "shadowPanel.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

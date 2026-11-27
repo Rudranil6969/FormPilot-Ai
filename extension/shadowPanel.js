@@ -1,0 +1,388 @@
+(function (root) {
+  'use strict';
+
+  const HOST_ID = 'formpilot-ai-root';
+
+  const PANEL_STYLES = `
+    :host {
+      all: initial;
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 2147483647;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #111827;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    .fp-hidden {
+      display: none !important;
+    }
+
+    .fp-fab {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border: none;
+      border-radius: 999px;
+      background: #2563eb;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(37, 99, 235, 0.35);
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+
+    .fp-fab:hover {
+      background: #1d4ed8;
+      transform: translateY(-1px);
+    }
+
+    .fp-panel {
+      width: 340px;
+      max-width: calc(100vw - 32px);
+      max-height: 520px;
+      display: flex;
+      flex-direction: column;
+      background: #ffffff;
+      border: 1px solid #e5e7eb;
+      border-radius: 14px;
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.22);
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+
+    .fp-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      background: #1e3a8a;
+      color: #ffffff;
+    }
+
+    .fp-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin: 0;
+    }
+
+    .fp-close {
+      background: transparent;
+      border: none;
+      color: #ffffff;
+      font-size: 18px;
+      line-height: 1;
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+
+    .fp-close:hover {
+      background: rgba(255, 255, 255, 0.15);
+    }
+
+    .fp-meta {
+      padding: 8px 14px;
+      font-size: 12px;
+      color: #4b5563;
+      background: #f8fafc;
+      border-bottom: 1px solid #e5e7eb;
+    }
+
+    .fp-active-card {
+      margin: 10px 14px 0;
+      padding: 10px 12px;
+      border: 1px solid #dbeafe;
+      background: #eff6ff;
+      border-radius: 10px;
+      font-size: 12px;
+    }
+
+    .fp-active-label {
+      font-weight: 700;
+      color: #1e40af;
+      margin-bottom: 4px;
+    }
+
+    .fp-active-details {
+      color: #374151;
+      line-height: 1.4;
+    }
+
+    .fp-active-error {
+      margin-top: 4px;
+      color: #b91c1c;
+      font-weight: 600;
+    }
+
+    .fp-messages {
+      flex: 1;
+      min-height: 140px;
+      max-height: 220px;
+      overflow-y: auto;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .fp-msg {
+      padding: 8px 10px;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .fp-msg-assistant {
+      background: #f3f4f6;
+      color: #111827;
+      align-self: flex-start;
+    }
+
+    .fp-msg-user {
+      background: #2563eb;
+      color: #ffffff;
+      align-self: flex-end;
+    }
+
+    .fp-form {
+      display: flex;
+      gap: 8px;
+      padding: 10px 14px 12px;
+      border-top: 1px solid #e5e7eb;
+      background: #ffffff;
+    }
+
+    .fp-input {
+      flex: 1;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+      font-family: inherit;
+      color: #111827;
+      background: #ffffff;
+    }
+
+    .fp-input:focus {
+      outline: 2px solid #93c5fd;
+      border-color: #2563eb;
+    }
+
+    .fp-send {
+      border: none;
+      border-radius: 8px;
+      padding: 8px 12px;
+      background: #2563eb;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .fp-send:hover {
+      background: #1d4ed8;
+    }
+  `;
+
+  function createShadowPanel({ onSendMessage } = {}) {
+    const existing = document.getElementById(HOST_ID);
+    if (existing) {
+      existing.remove();
+    }
+
+    const host = document.createElement('div');
+    host.id = HOST_ID;
+    const shadow = host.attachShadow({ mode: 'closed' });
+
+    const styleEl = document.createElement('style');
+    styleEl.textContent = PANEL_STYLES;
+
+    const panel = document.createElement('section');
+    panel.className = 'fp-panel fp-hidden';
+    panel.setAttribute('aria-label', 'FormPilot-AI Assistant');
+
+    const header = document.createElement('header');
+    header.className = 'fp-header';
+
+    const title = document.createElement('h2');
+    title.className = 'fp-title';
+    title.textContent = 'FormPilot-AI';
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'fp-close';
+    closeBtn.setAttribute('aria-label', 'Close FormPilot-AI panel');
+    closeBtn.textContent = '×';
+
+    header.append(title, closeBtn);
+
+    const metaBar = document.createElement('div');
+    metaBar.className = 'fp-meta';
+    metaBar.textContent = 'Scanning form fields...';
+
+    const activeCard = document.createElement('div');
+    activeCard.className = 'fp-active-card';
+
+    const activeLabel = document.createElement('div');
+    activeLabel.className = 'fp-active-label';
+    activeLabel.textContent = 'No field focused yet';
+
+    const activeDetails = document.createElement('div');
+    activeDetails.className = 'fp-active-details';
+    activeDetails.textContent = 'Click or focus a form field to inspect it.';
+
+    const activeError = document.createElement('div');
+    activeError.className = 'fp-active-error fp-hidden';
+
+    activeCard.append(activeLabel, activeDetails, activeError);
+
+    const messages = document.createElement('div');
+    messages.className = 'fp-messages';
+    messages.setAttribute('role', 'log');
+    messages.setAttribute('aria-live', 'polite');
+
+    const form = document.createElement('form');
+    form.className = 'fp-form';
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'fp-input';
+    input.placeholder = 'Ask about the focused field...';
+    input.setAttribute('aria-label', 'Ask FormPilot-AI');
+
+    const sendBtn = document.createElement('button');
+    sendBtn.type = 'submit';
+    sendBtn.className = 'fp-send';
+    sendBtn.textContent = 'Ask';
+
+    form.append(input, sendBtn);
+    panel.append(header, metaBar, activeCard, messages, form);
+
+    const fab = document.createElement('button');
+    fab.type = 'button';
+    fab.className = 'fp-fab';
+    fab.setAttribute('aria-expanded', 'false');
+    fab.textContent = 'FormPilot-AI';
+
+    shadow.append(styleEl, panel, fab);
+    (document.documentElement || document.body).appendChild(host);
+
+    let isOpen = false;
+    let isEnabled = true;
+
+    function addMessage(role, text) {
+      const bubble = document.createElement('div');
+      bubble.className = `fp-msg ${role === 'user' ? 'fp-msg-user' : 'fp-msg-assistant'}`;
+      bubble.textContent = String(text || '');
+      messages.appendChild(bubble);
+      messages.scrollTop = messages.scrollHeight;
+      return bubble;
+    }
+
+    function open() {
+      if (!isEnabled) return;
+      isOpen = true;
+      panel.classList.remove('fp-hidden');
+      fab.setAttribute('aria-expanded', 'true');
+    }
+
+    function close() {
+      isOpen = false;
+      panel.classList.add('fp-hidden');
+      fab.setAttribute('aria-expanded', 'false');
+    }
+
+    function setEnabled(enabled) {
+      isEnabled = Boolean(enabled);
+      if (isEnabled) {
+        host.classList.remove('fp-hidden');
+        fab.classList.remove('fp-hidden');
+      } else {
+        close();
+        host.classList.add('fp-hidden');
+      }
+    }
+
+    function setContext({ fields = [], activeField = null } = {}) {
+      metaBar.textContent = `${fields.length} non-sensitive field${fields.length === 1 ? '' : 's'} detected`;
+
+      if (!activeField) {
+        activeLabel.textContent = 'No field focused';
+        activeDetails.textContent =
+          fields.length > 0
+            ? 'Focus any non-sensitive form field to see its metadata.'
+            : 'No non-sensitive fields detected on this page yet.';
+        activeError.textContent = '';
+        activeError.classList.add('fp-hidden');
+        return;
+      }
+
+      const reqBadge = activeField.required ? ' (required)' : '';
+      activeLabel.textContent = `${activeField.label || activeField.fieldId}${reqBadge}`;
+
+      const detailParts = [`Type: ${activeField.type}`];
+      if (activeField.instructions) {
+        detailParts.push(`Instructions: ${activeField.instructions}`);
+      }
+      if (Array.isArray(activeField.options) && activeField.options.length > 0) {
+        detailParts.push(`Options: ${activeField.options.slice(0, 6).join(', ')}`);
+      }
+      activeDetails.textContent = detailParts.join(' • ');
+
+      if (activeField.error) {
+        activeError.textContent = `Error: ${activeField.error}`;
+        activeError.classList.remove('fp-hidden');
+      } else {
+        activeError.textContent = '';
+        activeError.classList.add('fp-hidden');
+      }
+    }
+
+    fab.addEventListener('click', () => {
+      if (isOpen) {
+        close();
+      } else {
+        open();
+      }
+    });
+
+    closeBtn.addEventListener('click', close);
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      addMessage('user', text);
+      if (typeof onSendMessage === 'function') {
+        onSendMessage(text);
+      }
+    });
+
+    addMessage(
+      'assistant',
+      'Hi! Focus any form field and I will help explain what information belongs there.'
+    );
+
+    return {
+      host,
+      open,
+      close,
+      setEnabled,
+      setContext,
+      addMessage,
+      destroy: () => host.remove()
+    };
+  }
+
+  root.FormPilotShadowPanel = { createShadowPanel, HOST_ID };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

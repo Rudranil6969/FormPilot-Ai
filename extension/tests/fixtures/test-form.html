@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>FormPilot-AI Saved Test Form</title>
+</head>
+<body>
+  <main>
+    <h1>Application &amp; Google Forms Test Fixture</h1>
+
+    <!-- Standard HTML form section -->
+    <form id="standard-form">
+      <div class="field">
+        <label for="full-name">Full Name</label>
+        <input id="full-name" name="fullName" type="text" placeholder="Jane Doe" required>
+        <small class="hint">Enter your legal first and last name.</small>
+      </div>
+
+      <div class="field">
+        <label for="contact-email">Contact Email</label>
+        <input
+          id="contact-email"
+          name="email"
+          type="email"
+          aria-describedby="email-hint email-err"
+          aria-invalid="true"
+        >
+        <p id="email-hint" class="description">We send confirmation receipts here.</p>
+        <p id="email-err" role="alert">Please enter a valid email address.</p>
+      </div>
+
+      <div class="field">
+        <label for="household-size">Household Size</label>
+        <input id="household-size" name="householdSize" type="number" min="1">
+      </div>
+
+      <div class="field">
+        <label for="start-date">Preferred Start Date</label>
+        <input id="start-date" name="startDate" type="date">
+      </div>
+
+      <div class="field">
+        <label for="country">Country of Residence</label>
+        <select id="country" name="country" required>
+          <option value="" disabled selected>Choose</option>
+          <option value="US">United States</option>
+          <option value="CA">Canada</option>
+          <option value="IN">India</option>
+        </select>
+      </div>
+
+      <fieldset>
+        <legend>Preferred Contact Method</legend>
+        <label><input type="radio" name="contactMethod" value="email" required> Email</label>
+        <label><input type="radio" name="contactMethod" value="phone"> Phone</label>
+      </fieldset>
+
+      <div class="field">
+        <label for="comments">Additional Comments</label>
+        <textarea id="comments" name="comments" placeholder="Optional notes"></textarea>
+      </div>
+
+      <!-- Sensitive fields: MUST be excluded -->
+      <input type="hidden" name="csrf_token" value="secret-csrf-123">
+      <div class="field">
+        <label for="acct-pass">Account Password</label>
+        <input id="acct-pass" name="password" type="password" value="hunter2">
+      </div>
+      <div class="field">
+        <label for="cc-num">Credit Card Number</label>
+        <input id="cc-num" name="cardNumber" type="text" autocomplete="cc-number" value="4111">
+      </div>
+      <div class="field">
+        <label for="otp-code">One-Time Verification Code</label>
+        <input id="otp-code" name="otp" type="text" autocomplete="one-time-code" value="123456">
+      </div>
+      <div class="field">
+        <label for="ssn-field">Social Security Number (SSN)</label>
+        <input id="ssn-field" name="ssn" type="text" value="000-00-0000">
+      </div>
+    </form>
+
+    <!-- Google Forms-like ARIA structure -->
+    <section aria-label="Google Form Simulation">
+      <input type="hidden" name="fbzx" value="gf-hidden-token">
+
+      <div role="listitem" data-item-id="gf-project-title">
+        <div role="heading" aria-level="3">Project Title <span aria-label="Required question">*</span></div>
+        <div id="gf-title-desc">Use 3 to 6 words describing your project.</div>
+        <input type="text" aria-label="Project Title" aria-describedby="gf-title-desc" aria-required="true">
+      </div>
+
+      <div role="listitem" data-item-id="gf-env">
+        <div role="heading" aria-level="3">Deployment Environment</div>
+        <div role="radiogroup" aria-required="true">
+          <div role="radio" aria-label="Local Only" tabindex="0">Local Only</div>
+          <div role="radio" aria-label="Hybrid LAN" tabindex="-1">Hybrid LAN</div>
+        </div>
+      </div>
+
+      <div role="listitem" data-item-id="gf-compliance">
+        <div role="heading" aria-level="3">Compliance Needs</div>
+        <div role="list">
+          <div role="checkbox" aria-label="HIPAA">HIPAA</div>
+          <div role="checkbox" aria-label="GDPR">GDPR</div>
+        </div>
+      </div>
+
+      <div role="listitem" data-item-id="gf-team-size">
+        <div role="heading" aria-level="3">Team Size</div>
+        <div role="listbox" aria-label="Team Size">
+          <div role="option" data-value="" aria-disabled="true">Choose</div>
+          <div role="option" data-value="1-5">1-5</div>
+          <div role="option" data-value="6-20">6-20</div>
+        </div>
+      </div>
+
+      <div role="listitem" data-item-id="gf-summary">
+        <div role="heading" aria-level="3">Executive Summary *</div>
+        <div id="gf-summary-desc">Briefly explain your goal in 2 sentences.</div>
+        <textarea aria-describedby="gf-summary-desc gf-summary-err" aria-required="true"></textarea>
+        <div id="gf-summary-err" role="alert">This is a required question</div>
+      </div>
+
+      <!-- Sensitive Google Form question -->
+      <div role="listitem" data-item-id="gf-passport">
+        <div role="heading" aria-level="3">Passport Number</div>
+        <input type="text" aria-label="Passport Number">
+      </div>
+    </section>
+  </main>
+</body>
+</html>
