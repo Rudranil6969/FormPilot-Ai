@@ -198,9 +198,87 @@
     .fp-send:hover {
       background: #1d4ed8;
     }
+
+    .fp-voice-bar {
+      padding: 8px 14px 4px;
+      border-top: 1px solid #e5e7eb;
+      background: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .fp-voice-actions {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .fp-voice-btn {
+      flex: 1;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 6px 10px;
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .fp-voice-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .fp-voice-btn-listening {
+      background: #dc2626;
+      border-color: #dc2626;
+      color: #ffffff;
+    }
+
+    .fp-stop-speak {
+      border: 1px solid #fecaca;
+      border-radius: 8px;
+      padding: 6px 10px;
+      background: #fef2f2;
+      color: #991b1b;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .fp-transcript {
+      font-size: 12px;
+      color: #1e40af;
+      font-style: italic;
+      min-height: 16px;
+    }
+
+    .fp-voice-status {
+      font-size: 11px;
+      color: #475569;
+    }
+
+    .fp-voice-status-error {
+      color: #b91c1c;
+      font-weight: 600;
+    }
+
+    .fp-privacy-note {
+      font-size: 10.5px;
+      line-height: 1.35;
+      color: #64748b;
+    }
   `;
 
-  function createShadowPanel({ onSendMessage } = {}) {
+  function createShadowPanel({
+    onSendMessage,
+    onVoiceStart,
+    onVoiceStop,
+    onStopSpeaking,
+    privacyNotice
+  } = {}) {
     const existing = document.getElementById(HOST_ID);
     if (existing) {
       existing.remove();
@@ -260,6 +338,38 @@
     const form = document.createElement('form');
     form.className = 'fp-form';
 
+    const voiceBar = document.createElement('div');
+    voiceBar.className = 'fp-voice-bar';
+
+    const voiceActions = document.createElement('div');
+    voiceActions.className = 'fp-voice-actions';
+
+    const pttBtn = document.createElement('button');
+    pttBtn.type = 'button';
+    pttBtn.className = 'fp-voice-btn';
+    pttBtn.textContent = 'Hold / Click to Speak';
+
+    const stopSpeakBtn = document.createElement('button');
+    stopSpeakBtn.type = 'button';
+    stopSpeakBtn.className = 'fp-stop-speak fp-hidden';
+    stopSpeakBtn.textContent = 'Stop Speaking';
+
+    voiceActions.append(pttBtn, stopSpeakBtn);
+
+    const transcriptEl = document.createElement('div');
+    transcriptEl.className = 'fp-transcript fp-hidden';
+
+    const voiceStatusEl = document.createElement('div');
+    voiceStatusEl.className = 'fp-voice-status fp-hidden';
+
+    const privacyNoteEl = document.createElement('div');
+    privacyNoteEl.className = 'fp-privacy-note';
+    privacyNoteEl.textContent =
+      privacyNotice ||
+      'Note: Chrome speech recognition may send audio to an online Google service. Text chat stays local.';
+
+    voiceBar.append(voiceActions, transcriptEl, voiceStatusEl, privacyNoteEl);
+
     const input = document.createElement('input');
     input.type = 'text';
     input.className = 'fp-input';
@@ -272,7 +382,7 @@
     sendBtn.textContent = 'Ask';
 
     form.append(input, sendBtn);
-    panel.append(header, metaBar, activeCard, messages, form);
+    panel.append(header, metaBar, activeCard, messages, voiceBar, form);
 
     const fab = document.createElement('button');
     fab.type = 'button';
@@ -285,6 +395,100 @@
 
     let isOpen = false;
     let isEnabled = true;
+    let voiceListening = false;
+    let holdTimer = null;
+    let isHoldMode = false;
+    let startedOnPointerDown = false;
+
+    function setVoiceState({ recognitionSupported, isListening, isSpeaking } = {}) {
+      voiceListening = Boolean(isListening);
+      if (recognitionSupported === false) {
+        pttBtn.disabled = true;
+        pttBtn.textContent = 'Voice Unsupported (Use Text)';
+        pttBtn.classList.remove('fp-voice-btn-listening');
+      } else if (voiceListening) {
+        pttBtn.disabled = false;
+        pttBtn.textContent = 'Listening... (Click to Stop)';
+        pttBtn.classList.add('fp-voice-btn-listening');
+      } else {
+        pttBtn.disabled = false;
+        pttBtn.textContent = 'Hold / Click to Speak';
+        pttBtn.classList.remove('fp-voice-btn-listening');
+      }
+
+      if (isSpeaking) {
+        stopSpeakBtn.classList.remove('fp-hidden');
+      } else {
+        stopSpeakBtn.classList.add('fp-hidden');
+      }
+    }
+
+    function setLiveTranscript(text) {
+      const clean = String(text || '').trim();
+      if (!clean) {
+        transcriptEl.textContent = '';
+        transcriptEl.classList.add('fp-hidden');
+      } else {
+        transcriptEl.textContent = `Heard: "${clean}"`;
+        transcriptEl.classList.remove('fp-hidden');
+      }
+    }
+
+    function setVoiceStatus(message, isError = false) {
+      const clean = String(message || '').trim();
+      if (!clean) {
+        voiceStatusEl.textContent = '';
+        voiceStatusEl.classList.add('fp-hidden');
+        voiceStatusEl.classList.remove('fp-voice-status-error');
+      } else {
+        voiceStatusEl.textContent = clean;
+        voiceStatusEl.classList.remove('fp-hidden');
+        voiceStatusEl.classList.toggle('fp-voice-status-error', Boolean(isError));
+      }
+    }
+
+    pttBtn.addEventListener('pointerdown', () => {
+      if (pttBtn.disabled || voiceListening) return;
+      isHoldMode = false;
+      startedOnPointerDown = true;
+      holdTimer = setTimeout(() => {
+        isHoldMode = true;
+      }, 350);
+      if (typeof onVoiceStart === 'function') {
+        onVoiceStart();
+      }
+    });
+
+    pttBtn.addEventListener('pointerup', () => {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+      if (isHoldMode && voiceListening && typeof onVoiceStop === 'function') {
+        isHoldMode = false;
+        startedOnPointerDown = false;
+        onVoiceStop();
+      }
+    });
+
+    pttBtn.addEventListener('click', () => {
+      if (pttBtn.disabled) return;
+      if (startedOnPointerDown) {
+        startedOnPointerDown = false;
+        return;
+      }
+      if (voiceListening && typeof onVoiceStop === 'function') {
+        onVoiceStop();
+      } else if (!voiceListening && typeof onVoiceStart === 'function') {
+        onVoiceStart();
+      }
+    });
+
+    stopSpeakBtn.addEventListener('click', () => {
+      if (typeof onStopSpeaking === 'function') {
+        onStopSpeaking();
+      }
+    });
 
     function addMessage(role, text) {
       const bubble = document.createElement('div');
@@ -428,6 +632,9 @@
       addMessage,
       setBusy,
       startStreamingAssistantMessage,
+      setVoiceState,
+      setLiveTranscript,
+      setVoiceStatus,
       destroy: () => host.remove()
     };
   }

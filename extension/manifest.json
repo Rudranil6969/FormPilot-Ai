@@ -37,6 +37,7 @@
       ],
       "js": [
         "fieldExtractor.js",
+        "voiceController.js",
         "shadowPanel.js",
         "content.js"
       ],

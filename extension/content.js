@@ -7,6 +7,7 @@
   window.__formPilotContentInitialized = true;
 
   const extractor = window.FormPilotFieldExtractor;
+  const voiceApi = window.FormPilotVoiceController;
   const shadowPanelApi = window.FormPilotShadowPanel;
 
   if (!extractor || !shadowPanelApi) {
@@ -43,65 +44,110 @@
   }
 
   let activeChatPort = null;
+  let voiceController = null;
+
+  function sendChatQuestion(userText, { speakReply = false } = {}) {
+    if (activeChatPort) {
+      try {
+        activeChatPort.disconnect();
+      } catch (_err) {
+        // Ignore
+      }
+      activeChatPort = null;
+    }
+
+    panel.setBusy(true);
+    const streamHandle = panel.startStreamingAssistantMessage();
+
+    let port;
+    try {
+      port = chrome.runtime.connect({ name: 'formpilot-chat' });
+    } catch (_err) {
+      streamHandle.fail('Extension connection unavailable. Reload the page and try again.');
+      return;
+    }
+
+    activeChatPort = port;
+    let completed = false;
+    let collectedReply = '';
+
+    port.onMessage.addListener((msg) => {
+      if (!msg || typeof msg.type !== 'string') return;
+      if (msg.type === 'CHAT_TOKEN') {
+        collectedReply += String(msg.text || '');
+        streamHandle.appendToken(msg.text);
+      } else if (msg.type === 'CHAT_DONE') {
+        completed = true;
+        streamHandle.finish();
+        port.disconnect();
+        if (activeChatPort === port) activeChatPort = null;
+        if (speakReply && voiceController && collectedReply.trim()) {
+          voiceController.speak(collectedReply);
+        }
+      } else if (msg.type === 'CHAT_ERROR') {
+        completed = true;
+        streamHandle.fail(msg.error);
+        port.disconnect();
+        if (activeChatPort === port) activeChatPort = null;
+      }
+    });
+
+    port.onDisconnect.addListener(() => {
+      if (activeChatPort === port) activeChatPort = null;
+      if (!completed) {
+        streamHandle.fail('Connection closed before response finished.');
+      }
+    });
+
+    port.postMessage({
+      type: 'CHAT_SEND',
+      payload: {
+        message: userText,
+        contextSnapshot: buildContextSnapshot()
+      }
+    });
+  }
 
   const panel = shadowPanelApi.createShadowPanel({
+    privacyNotice: voiceApi ? voiceApi.PRIVACY_NOTICE : undefined,
     onSendMessage: (userText) => {
-      if (activeChatPort) {
-        try {
-          activeChatPort.disconnect();
-        } catch (_err) {
-          // Ignore
-        }
-        activeChatPort = null;
+      sendChatQuestion(userText, { speakReply: false });
+    },
+    onVoiceStart: () => {
+      if (voiceController) {
+        voiceController.startListening();
       }
-
-      panel.setBusy(true);
-      const streamHandle = panel.startStreamingAssistantMessage();
-
-      let port;
-      try {
-        port = chrome.runtime.connect({ name: 'formpilot-chat' });
-      } catch (_err) {
-        streamHandle.fail('Extension connection unavailable. Reload the page and try again.');
-        return;
+    },
+    onVoiceStop: () => {
+      if (voiceController) {
+        voiceController.stopListening();
       }
-
-      activeChatPort = port;
-      let completed = false;
-
-      port.onMessage.addListener((msg) => {
-        if (!msg || typeof msg.type !== 'string') return;
-        if (msg.type === 'CHAT_TOKEN') {
-          streamHandle.appendToken(msg.text);
-        } else if (msg.type === 'CHAT_DONE') {
-          completed = true;
-          streamHandle.finish();
-          port.disconnect();
-          if (activeChatPort === port) activeChatPort = null;
-        } else if (msg.type === 'CHAT_ERROR') {
-          completed = true;
-          streamHandle.fail(msg.error);
-          port.disconnect();
-          if (activeChatPort === port) activeChatPort = null;
-        }
-      });
-
-      port.onDisconnect.addListener(() => {
-        if (activeChatPort === port) activeChatPort = null;
-        if (!completed) {
-          streamHandle.fail('Connection closed before response finished.');
-        }
-      });
-
-      port.postMessage({
-        type: 'CHAT_SEND',
-        payload: {
-          message: userText,
-          contextSnapshot: buildContextSnapshot()
-        }
-      });
+    },
+    onStopSpeaking: () => {
+      if (voiceController) {
+        voiceController.stopSpeaking();
+      }
     }
   });
+
+  if (voiceApi) {
+    voiceController = voiceApi.createVoiceController({
+      win: window,
+      onStateChange: (voiceState) => {
+        panel.setVoiceState(voiceState);
+      },
+      onTranscript: (text) => {
+        panel.setLiveTranscript(text);
+      },
+      onStatusMessage: (msg, isError) => {
+        panel.setVoiceStatus(msg, isError);
+      },
+      onFinalTranscript: (finalText) => {
+        panel.addMessage('user', finalText);
+        sendChatQuestion(finalText, { speakReply: true });
+      }
+    });
+  }
 
   function resolveFieldIdFromTarget(target) {
     if (!target || target.nodeType !== 1) return null;
