@@ -10,6 +10,7 @@ const server = app.listen(config.backendPort, config.backendHost, () => {
 
 function shutdown(signal) {
   console.log(`Received ${signal}, shutting down backend...`);
+  app.locals.sessionStore?.close();
   server.close(() => process.exit(0));
 }
 
