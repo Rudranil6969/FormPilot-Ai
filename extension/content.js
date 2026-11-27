@@ -7,6 +7,7 @@
   window.__formPilotContentInitialized = true;
 
   const extractor = window.FormPilotFieldExtractor;
+  const contextSyncApi = window.FormPilotContextSync;
   const voiceApi = window.FormPilotVoiceController;
   const shadowPanelApi = window.FormPilotShadowPanel;
 
@@ -185,14 +186,13 @@
     return null;
   }
 
-  function syncContextToBackground() {
+  function sendContextPayload(payload) {
     if (!currentSettings.enabled) return;
-
     try {
       chrome.runtime.sendMessage(
         {
           type: 'FORM_CONTEXT_UPDATED',
-          payload: buildContextSnapshot()
+          payload
         },
         () => {
           void chrome.runtime.lastError;
@@ -203,7 +203,24 @@
     }
   }
 
-  function scanAndUpdate() {
+  const contextSync = contextSyncApi
+    ? contextSyncApi.createContextSyncManager({
+        debounceMs: 150,
+        buildSnapshot: buildContextSnapshot,
+        sendUpdate: sendContextPayload
+      })
+    : null;
+
+  function syncContextToBackground({ immediate = false } = {}) {
+    if (!currentSettings.enabled) return;
+    if (contextSync) {
+      contextSync.schedule({ immediate });
+    } else {
+      sendContextPayload(buildContextSnapshot());
+    }
+  }
+
+  function scanAndUpdate({ immediateSync = false } = {}) {
     const result = extractor.extractFields(document, { includeMap: true });
     latestFields = result.fields;
     elementByFieldId = result.elementByFieldId;
@@ -214,7 +231,7 @@
 
     const activeField = latestFields.find((f) => f.fieldId === activeFieldId) || null;
     panel.setContext({ fields: latestFields, activeField });
-    syncContextToBackground();
+    syncContextToBackground({ immediate: immediateSync });
   }
 
   function scheduleScan() {
@@ -224,31 +241,40 @@
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
       scanAndUpdate();
-    }, 250);
+    }, 200);
   }
 
   function handleFocusOrSelect(event) {
     const matchedId = resolveFieldIdFromTarget(event.target);
     if (!matchedId) return;
-    if (matchedId !== activeFieldId) {
+    const changed = matchedId !== activeFieldId;
+    if (changed) {
       activeFieldId = matchedId;
     }
     const activeField = latestFields.find((f) => f.fieldId === activeFieldId) || null;
     panel.setContext({ fields: latestFields, activeField });
-    syncContextToBackground();
+    syncContextToBackground({ immediate: false });
   }
 
   function initObservers() {
     document.addEventListener('focusin', handleFocusOrSelect, true);
     document.addEventListener('click', handleFocusOrSelect, true);
+    document.addEventListener('blur', scheduleScan, true);
+    document.addEventListener('invalid', scheduleScan, true);
     document.addEventListener('change', scheduleScan, true);
+    window.addEventListener('hashchange', scheduleScan);
+    window.addEventListener('popstate', scheduleScan);
 
     const observeTarget = document.body || document.documentElement;
     if (observeTarget && typeof MutationObserver === 'function') {
       const observer = new MutationObserver((mutations) => {
-        const relevant = mutations.some(
-          (m) => !(m.target && m.target.id === shadowPanelApi.HOST_ID)
-        );
+        const relevant = mutations.some((m) => {
+          const targetEl = m.target && m.target.nodeType === 3 ? m.target.parentElement : m.target;
+          if (!targetEl) return false;
+          if (targetEl.id === shadowPanelApi.HOST_ID) return false;
+          if (targetEl.closest && targetEl.closest(`#${shadowPanelApi.HOST_ID}`)) return false;
+          return true;
+        });
         if (relevant) {
           scheduleScan();
         }
@@ -257,6 +283,7 @@
       observer.observe(observeTarget, {
         childList: true,
         subtree: true,
+        characterData: true,
         attributes: true,
         attributeFilter: ['aria-invalid', 'aria-errormessage', 'hidden', 'style']
       });

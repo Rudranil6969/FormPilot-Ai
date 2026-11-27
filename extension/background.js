@@ -9,6 +9,7 @@ const DEFAULT_SETTINGS = {
 
 const tabSessions = new Map();
 const tabSessionLocks = new Map();
+const tabSyncQueues = new Map();
 const tabSummaries = new Map();
 
 function isAllowedLocalBackendUrl(rawUrl) {
@@ -101,7 +102,18 @@ async function ensureTabSession(backendUrl, tabId) {
   return promise;
 }
 
-async function syncTabContext(tabId, payload) {
+function enqueueTabSync(tabId, taskFn) {
+  const prev = tabSyncQueues.get(tabId) || Promise.resolve();
+  const next = prev.then(taskFn, taskFn).finally(() => {
+    if (tabSyncQueues.get(tabId) === next) {
+      tabSyncQueues.delete(tabId);
+    }
+  });
+  tabSyncQueues.set(tabId, next);
+  return next;
+}
+
+async function syncTabContextNow(tabId, payload) {
   const settings = await getSettings();
   if (!settings.enabled) {
     return { ok: true, skipped: true };
@@ -171,6 +183,10 @@ async function syncTabContext(tabId, payload) {
   return { ok: true, sessionId: session.sessionId, seq: result.seq };
 }
 
+function syncTabContext(tabId, payload) {
+  return enqueueTabSync(tabId, () => syncTabContextNow(tabId, payload));
+}
+
 async function fetchBackendHealth() {
   const settings = await getSettings();
   const url = `${settings.backendUrl}/health`;
@@ -200,15 +216,14 @@ async function streamChatForTab(tabId, { message, contextSnapshot }, onEvent) {
     return;
   }
 
-  let session = await loadTabSession(tabId);
-  if (!session && contextSnapshot) {
+  if (contextSnapshot) {
     const synced = await syncTabContext(tabId, contextSnapshot);
     if (!synced.ok) {
       onEvent({ type: 'CHAT_ERROR', error: synced.error || 'Could not sync page context.' });
       return;
     }
-    session = await loadTabSession(tabId);
   }
+  let session = await loadTabSession(tabId);
   if (!session) {
     session = await ensureTabSession(settings.backendUrl, tabId);
   }
