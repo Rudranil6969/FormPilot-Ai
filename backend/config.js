@@ -33,6 +33,7 @@ export function loadConfig(env = process.env, { loadEnvFile = true } = {}) {
     aiServerUrl: stripTrailingSlash(env.AI_SERVER_URL || 'http://127.0.0.1:8000'),
     ollamaUrl: stripTrailingSlash(env.OLLAMA_URL || 'http://127.0.0.1:11434'),
     ollamaModel: env.OLLAMA_MODEL || 'llama3.2:3b',
+    ollamaTimeoutMs: parsePositiveInt(env.OLLAMA_TIMEOUT_MS, 30000, 'OLLAMA_TIMEOUT_MS'),
     healthCheckTimeoutMs: parsePositiveInt(
       env.HEALTH_CHECK_TIMEOUT_MS,
       2000,

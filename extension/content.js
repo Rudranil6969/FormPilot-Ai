@@ -25,20 +25,81 @@
   let activeFieldId = null;
   let debounceTimer = null;
 
+  function buildContextSnapshot() {
+    const activeField = latestFields.find((f) => f.fieldId === activeFieldId) || null;
+    const activeElement = activeField ? elementByFieldId.get(activeField.fieldId) : null;
+    const activeFieldValue =
+      currentSettings.sendActiveValue && activeField && activeElement
+        ? extractor.readSafeFieldValue(activeElement, activeField)
+        : null;
+
+    return {
+      pageUrl: window.location.href,
+      pageTitle: document.title,
+      fields: latestFields,
+      activeFieldId,
+      activeFieldValue
+    };
+  }
+
+  let activeChatPort = null;
+
   const panel = shadowPanelApi.createShadowPanel({
     onSendMessage: (userText) => {
-      const activeField = latestFields.find((f) => f.fieldId === activeFieldId) || null;
-      if (!activeField) {
-        panel.addMessage(
-          'assistant',
-          'Focus a non-sensitive field on the page first. (Local LLM chat connects in Phase 3.)'
-        );
+      if (activeChatPort) {
+        try {
+          activeChatPort.disconnect();
+        } catch (_err) {
+          // Ignore
+        }
+        activeChatPort = null;
+      }
+
+      panel.setBusy(true);
+      const streamHandle = panel.startStreamingAssistantMessage();
+
+      let port;
+      try {
+        port = chrome.runtime.connect({ name: 'formpilot-chat' });
+      } catch (_err) {
+        streamHandle.fail('Extension connection unavailable. Reload the page and try again.');
         return;
       }
-      panel.addMessage(
-        'assistant',
-        `Detected field "${activeField.label || activeField.fieldId}" (${activeField.type}). Local LLM replies connect in Phase 3; you asked: "${userText}"`
-      );
+
+      activeChatPort = port;
+      let completed = false;
+
+      port.onMessage.addListener((msg) => {
+        if (!msg || typeof msg.type !== 'string') return;
+        if (msg.type === 'CHAT_TOKEN') {
+          streamHandle.appendToken(msg.text);
+        } else if (msg.type === 'CHAT_DONE') {
+          completed = true;
+          streamHandle.finish();
+          port.disconnect();
+          if (activeChatPort === port) activeChatPort = null;
+        } else if (msg.type === 'CHAT_ERROR') {
+          completed = true;
+          streamHandle.fail(msg.error);
+          port.disconnect();
+          if (activeChatPort === port) activeChatPort = null;
+        }
+      });
+
+      port.onDisconnect.addListener(() => {
+        if (activeChatPort === port) activeChatPort = null;
+        if (!completed) {
+          streamHandle.fail('Connection closed before response finished.');
+        }
+      });
+
+      port.postMessage({
+        type: 'CHAT_SEND',
+        payload: {
+          message: userText,
+          contextSnapshot: buildContextSnapshot()
+        }
+      });
     }
   });
 
@@ -66,24 +127,11 @@
   function syncContextToBackground() {
     if (!currentSettings.enabled) return;
 
-    const activeField = latestFields.find((f) => f.fieldId === activeFieldId) || null;
-    const activeElement = activeField ? elementByFieldId.get(activeField.fieldId) : null;
-    const activeFieldValue =
-      currentSettings.sendActiveValue && activeField && activeElement
-        ? extractor.readSafeFieldValue(activeElement, activeField)
-        : null;
-
     try {
       chrome.runtime.sendMessage(
         {
           type: 'FORM_CONTEXT_UPDATED',
-          payload: {
-            pageUrl: window.location.href,
-            pageTitle: document.title,
-            fields: latestFields,
-            activeFieldId,
-            activeFieldValue
-          }
+          payload: buildContextSnapshot()
         },
         () => {
           void chrome.runtime.lastError;

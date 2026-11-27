@@ -193,6 +193,119 @@ async function fetchBackendHealth() {
   }
 }
 
+async function streamChatForTab(tabId, { message, contextSnapshot }, onEvent) {
+  const settings = await getSettings();
+  if (!settings.enabled) {
+    onEvent({ type: 'CHAT_ERROR', error: 'FormPilot-AI is turned off.' });
+    return;
+  }
+
+  let session = await loadTabSession(tabId);
+  if (!session && contextSnapshot) {
+    const synced = await syncTabContext(tabId, contextSnapshot);
+    if (!synced.ok) {
+      onEvent({ type: 'CHAT_ERROR', error: synced.error || 'Could not sync page context.' });
+      return;
+    }
+    session = await loadTabSession(tabId);
+  }
+  if (!session) {
+    session = await ensureTabSession(settings.backendUrl, tabId);
+  }
+
+  const doChatFetch = (activeSession) =>
+    fetch(`${settings.backendUrl}/api/sessions/${activeSession.sessionId}/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${activeSession.token}`
+      },
+      body: JSON.stringify({ message }),
+      signal: AbortSignal.timeout(35000)
+    });
+
+  let response = await doChatFetch(session);
+
+  if ((response.status === 401 || response.status === 404) && contextSnapshot) {
+    await createBackendSession(settings.backendUrl, tabId);
+    const synced = await syncTabContext(tabId, contextSnapshot);
+    if (synced.ok) {
+      session = await loadTabSession(tabId);
+      response = await doChatFetch(session);
+    }
+  }
+
+  if (!response.ok || !response.body) {
+    const errBody = await response.json().catch(() => ({}));
+    onEvent({
+      type: 'CHAT_ERROR',
+      error: errBody.error || `Chat request failed (HTTP ${response.status})`
+    });
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let newlineIndex = buffer.indexOf('\n');
+    while (newlineIndex !== -1) {
+      const line = buffer.slice(0, newlineIndex).trim();
+      buffer = buffer.slice(newlineIndex + 1);
+      if (line) {
+        try {
+          const evt = JSON.parse(line);
+          if (evt.type === 'token') {
+            onEvent({ type: 'CHAT_TOKEN', text: evt.text || '' });
+          } else if (evt.type === 'error') {
+            onEvent({ type: 'CHAT_ERROR', error: evt.error || 'AI error' });
+            return;
+          } else if (evt.type === 'done') {
+            onEvent({ type: 'CHAT_DONE' });
+            return;
+          }
+        } catch (_err) {
+          // Ignore malformed partial line
+        }
+      }
+      newlineIndex = buffer.indexOf('\n');
+    }
+  }
+
+  onEvent({ type: 'CHAT_DONE' });
+}
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'formpilot-chat') return;
+
+  port.onMessage.addListener((msg) => {
+    if (!msg || msg.type !== 'CHAT_SEND') return;
+    const tabId = port.sender?.tab?.id ?? 'default';
+
+    streamChatForTab(tabId, msg.payload || {}, (evt) => {
+      try {
+        port.postMessage(evt);
+      } catch (_err) {
+        // Port already closed
+      }
+    }).catch((err) => {
+      try {
+        port.postMessage({
+          type: 'CHAT_ERROR',
+          error: err?.message || 'Unable to reach FormPilot-AI backend.'
+        });
+      } catch (_err) {
+        // Port already closed
+      }
+    });
+  });
+});
+
 chrome.runtime.onInstalled.addListener(() => {
   chrome.storage.local.get(DEFAULT_SETTINGS, (existing) => {
     chrome.storage.local.set({ ...DEFAULT_SETTINGS, ...existing });

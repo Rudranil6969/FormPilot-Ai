@@ -153,6 +153,13 @@
       align-self: flex-end;
     }
 
+    .fp-msg-error {
+      background: #fef2f2;
+      color: #991b1b;
+      border: 1px solid #fecaca;
+      align-self: flex-start;
+    }
+
     .fp-form {
       display: flex;
       gap: 8px;
@@ -281,11 +288,50 @@
 
     function addMessage(role, text) {
       const bubble = document.createElement('div');
-      bubble.className = `fp-msg ${role === 'user' ? 'fp-msg-user' : 'fp-msg-assistant'}`;
+      const roleClass =
+        role === 'user'
+          ? 'fp-msg-user'
+          : role === 'error'
+            ? 'fp-msg-error'
+            : 'fp-msg-assistant';
+      bubble.className = `fp-msg ${roleClass}`;
       bubble.textContent = String(text || '');
       messages.appendChild(bubble);
       messages.scrollTop = messages.scrollHeight;
       return bubble;
+    }
+
+    function setBusy(busy) {
+      sendBtn.disabled = Boolean(busy);
+      sendBtn.textContent = busy ? '...' : 'Ask';
+    }
+
+    function startStreamingAssistantMessage() {
+      const bubble = addMessage('assistant', '');
+      bubble.textContent = 'Thinking...';
+      let started = false;
+
+      return {
+        appendToken(token) {
+          if (!started) {
+            bubble.textContent = '';
+            started = true;
+          }
+          bubble.textContent += String(token || '');
+          messages.scrollTop = messages.scrollHeight;
+        },
+        finish(fallbackText = '') {
+          if (!started) {
+            bubble.textContent = fallbackText || '(No response received)';
+          }
+          setBusy(false);
+        },
+        fail(errorMessage) {
+          bubble.className = 'fp-msg fp-msg-error';
+          bubble.textContent = String(errorMessage || 'Unable to get a response.');
+          setBusy(false);
+        }
+      };
     }
 
     function open() {
@@ -380,6 +426,8 @@
       setEnabled,
       setContext,
       addMessage,
+      setBusy,
+      startStreamingAssistantMessage,
       destroy: () => host.remove()
     };
   }

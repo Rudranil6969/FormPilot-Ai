@@ -1,6 +1,9 @@
 import { validateContextPayload } from '../services/contextValidator.js';
+import { proxyChatStream, validateChatPayload } from '../services/chatService.js';
 
-export function createSessionController(store) {
+export function createSessionController(config, store, deps = {}) {
+  const fetchImpl = deps.fetchImpl || fetch;
+
   return {
     async createSession(_req, res, next) {
       try {
@@ -37,6 +40,21 @@ export function createSessionController(store) {
           return res.status(404).json({ error: 'Session not found or expired' });
         }
         return res.status(200).json(record);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async chat(req, res, next) {
+      try {
+        const { message } = validateChatPayload(req.body);
+        return await proxyChatStream({
+          config,
+          sessionId: req.params.id,
+          message,
+          res,
+          fetchImpl
+        });
       } catch (err) {
         return next(err);
       }

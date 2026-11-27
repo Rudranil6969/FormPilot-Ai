@@ -18,7 +18,7 @@ export function createApp(config, deps = {}) {
   app.use(express.json({ limit: '1mb' }));
 
   app.use('/health', createHealthRouter(config, deps));
-  app.use('/api/sessions', createSessionRouter(config, store));
+  app.use('/api/sessions', createSessionRouter(config, store, deps));
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' });
