@@ -1,7 +1,10 @@
 # Environment and secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+*.pem
+*.key
+id_rsa*
 pbx/*secrets.conf
 pbx/*.secret.conf
 !pbx/*.example
@@ -16,8 +19,12 @@ __pycache__/
 *.pyo
 .pytest_cache/
 
-# Logs and runtime files
+# Build outputs, logs, OS, and IDE files
+dist/
+build/
 *.log
 npm-debug.log*
 .DS_Store
 Thumbs.db
+.vscode/
+.idea/

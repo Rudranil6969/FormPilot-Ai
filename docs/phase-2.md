@@ -27,7 +27,7 @@
 3. Open `http://127.0.0.1:8080/test-form.html` (or a Google Form), focus a field, and verify in the backend/DevTools Service Worker console that `POST /api/sessions` and `PUT /api/sessions/:id/context` succeed with `201` and `200`.
 4. Read the stored context internally with `curl`:
    ```bash
-   curl -s -H "X-Internal-Secret: dev-local-internal-secret-change-me" \
+   curl -s -H "X-Internal-Secret: <your-internal-shared-secret>" \
      http://127.0.0.1:3000/api/sessions/<sessionId>/context | python3 -m json.tool
    ```
    Verify `activeFieldId` reflects the focused field and unauthorized calls without `X-Internal-Secret` return `401`.
